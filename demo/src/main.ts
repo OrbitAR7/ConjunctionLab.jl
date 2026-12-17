@@ -37,7 +37,7 @@ interface SliderSpec {
 const SLIDERS: SliderSpec[] = [
   { key: 'miss', title: 'Miss distance', help: 'Distance between the predicted positions at closest approach, in the encounter plane.', low: 0.1, high: 50000, log: true, format: length },
   { key: 'angle', title: 'Miss direction', help: 'Angle of the miss vector from the long axis of the uncertainty ellipse.', low: 0, high: 90, log: false, format: (v) => `${v.toFixed(1)}°` },
-  { key: 'sigma', title: 'Uncertainty, long axis (1σ)', help: 'Standard deviation of the relative position along the long axis of the combined covariance.', low: 0.5, high: 20000, log: true, format: length },
+  { key: 'sigma', title: 'Uncertainty (1σ, long axis)', help: 'Standard deviation of the relative position along the long axis of the combined covariance.', low: 0.5, high: 20000, log: true, format: length },
   { key: 'aspect', title: 'Aspect ratio', help: 'Long-axis over short-axis standard deviation. Orbit uncertainty is usually much larger along the track.', low: 1, high: 10000, log: true, format: (v) => Number(v.toPrecision(3)).toString() },
   { key: 'radius', title: 'Hard-body radius', help: 'Sum of the two objects’ radii.', low: 0.5, high: 100, log: true, format: length },
   { key: 'scale', title: 'Covariance scale k', help: 'Multiplies both standard deviations (the covariance by k²), to see how the probability depends on the size of the uncertainty.', low: 0.01, high: 100, log: true, format: (v) => Number(v.toPrecision(3)).toString() },
@@ -82,19 +82,13 @@ function buildSlider(s: SliderSpec): HTMLElement {
   input.min = '0';
   input.max = String(STEPS);
   input.step = '1';
-  const help = document.createElement('p');
-  help.className = 'help';
+  // The explanation is read out with the slider and shown on hover; the rail stays compact.
+  const help = document.createElement('span');
+  help.className = 'sr-only';
   help.id = `${id}-help`;
   help.textContent = s.help;
   input.setAttribute('aria-describedby', help.id);
-  const ends = document.createElement('div');
-  ends.className = 'ends';
-  ends.setAttribute('aria-hidden', 'true');
-  const lo = document.createElement('span');
-  lo.textContent = s.format(s.low);
-  const hi = document.createElement('span');
-  hi.textContent = s.format(s.high);
-  ends.append(lo, hi);
+  label.title = s.help;
   input.addEventListener('input', () => {
     state.values[s.key] = fromPos(s, Number(input.value));
     state.preset = -1;
@@ -102,7 +96,7 @@ function buildSlider(s: SliderSpec): HTMLElement {
     sync();
     schedule();
   });
-  wrap.append(head, input, ends, help);
+  wrap.append(head, input, help);
   inputs.set(s.key, { input, out, spec: s });
   return wrap;
 }
@@ -189,120 +183,131 @@ function schedule(): void {
   });
 }
 
-function row(table: HTMLTableSectionElement, cells: (string | Node)[], header = false): HTMLTableRowElement {
-  const tr = table.insertRow();
-  cells.forEach((c, i) => {
-    const cell = i === 0 ? document.createElement('th') : tr.insertCell();
-    if (i === 0) {
-      (cell as HTMLTableCellElement).scope = 'row';
-      tr.append(cell);
-    }
-    if (typeof c === 'string') cell.textContent = c;
-    else cell.append(c);
-    if (header) cell.classList.add('ref');
-  });
-  return tr;
-}
-
-function note(text: string): HTMLSpanElement {
-  const s = document.createElement('span');
-  s.className = 'cell-note';
-  s.textContent = text;
-  return s;
-}
-
 function render(): void {
   const e = current();
   const ref = pcStrip(e);
   const serra = pcSerra(e);
   const methods: [string, number, string][] = [
-    ['Serra et al. (2016)', serra.pc, serra.ran ? `${serra.n.toLocaleString('en-US')} terms` : `not run: needs about ${sci(serra.peak, 2)} terms (limit ${SERRA_MAX_TERMS.toLocaleString('en-US')})`],
-    ['Foster and Estes (1992)', pcFoster(e), 'polar grid, R/12 and 0.5°'],
-    ['Chan (1997)', pcChan(e), 'equal-area circle'],
-    ['Alfano (2005)', pcAlfano(e), 'erf across chords, Simpson along the disk'],
+    ['Serra 2016', serra.pc, serra.ran ? `${serra.n.toLocaleString('en-US')} terms` : `Not run: needs about ${sci(serra.peak, 2)} terms (limit ${SERRA_MAX_TERMS.toLocaleString('en-US')}).`],
+    ['Foster 1992', pcFoster(e), 'polar grid'],
+    ['Chan 1997', pcChan(e), 'equal-area circle'],
+    ['Alfano 2005', pcAlfano(e), 'erf + Simpson'],
   ];
 
-  // methods table
-  const table = $<HTMLTableElement>('#methods');
-  const caption = table.querySelector('caption');
-  table.replaceChildren();
-  if (caption) table.append(caption);
-  const head = table.createTHead().insertRow();
-  for (const t of ['Method', 'Probability', 'Difference']) {
-    const th = document.createElement('th');
-    th.scope = 'col';
-    th.textContent = t;
-    head.append(th);
+  // headline
+  const b = base();
+  const ks = Array.from({ length: 81 }, (_, i) => 10 ** (-2 + (4 * i) / 80));
+  const curve = ks.map((k) => pcStrip(scaled(b, k)));
+  const m = maxPc(b);
+  const inDilution = m !== null && state.values.scale > m.k;
+  $('#pc').textContent = prob(ref, 4);
+  const sub = $('#pc-sub');
+  sub.textContent = m
+    ? `Largest over covariance scale: ${prob(m.pc, 3)} at k = ${Number(m.k.toPrecision(3))}`
+    : Math.hypot(b.xm, b.ym) <= b.R
+      ? 'The predicted miss is inside the hard body.'
+      : '';
+  if (inDilution) {
+    const t = document.createElement('span');
+    t.className = 'tag';
+    t.textContent = 'dilution region';
+    sub.append(t);
   }
-  const body = table.createTBody();
-  row(body, ['Reference (adaptive quadrature)', prob(ref, 6), '–'], true);
-  for (const [name, p, how] of methods) {
-    const nameCell = document.createElement('span');
-    nameCell.append(name, note(how));
-    const diff = Number.isFinite(p) ? (ref > 0 ? pct(p / ref - 1) : p === 0 ? '0' : '–') : '–';
-    row(body, [nameCell, Number.isFinite(p) ? prob(p, 4) : '–', diff]);
-  }
+
+  // method errors as bars on a log scale, 1e-12 to 100%
+  const list = $('#methods');
+  list.replaceChildren(
+    ...methods.map(([name, p, how]) => {
+      const li = document.createElement('li');
+      const n = document.createElement('span');
+      n.className = 'name';
+      n.textContent = name;
+      const small = document.createElement('small');
+      small.textContent = how;
+      n.append(small);
+      const v = document.createElement('span');
+      v.className = 'val';
+      v.textContent = Number.isFinite(p) ? prob(p, 4) : '–';
+      const track = document.createElement('div');
+      track.className = 'track';
+      track.setAttribute('aria-hidden', 'true');
+      const fill = document.createElement('div');
+      fill.className = 'fill';
+      const err = document.createElement('span');
+      err.className = 'err';
+      if (!Number.isFinite(p)) {
+        err.textContent = how;
+        small.textContent = '';
+      } else if (ref > 0) {
+        const r = Math.abs(p / ref - 1);
+        const w = r === 0 ? 0 : Math.max(0, Math.min(1, (Math.log10(r) + 12) / 12));
+        fill.style.width = `${(100 * w).toFixed(1)}%`;
+        if (r >= 0.01) fill.classList.add('big-error');
+        err.textContent =
+          r < 1e-9
+            ? `agrees to ${r === 0 ? 'double precision' : `${sci(r, 1)} relative`}`
+            : `${p >= ref ? '+' : '−'}${pct(r)} from the reference`;
+      } else {
+        err.textContent = p === 0 ? 'matches (0)' : 'reference is 0';
+      }
+      track.append(fill);
+      li.append(n, v, track, err);
+      return li;
+    }),
+  );
+
+  const pubLine = $('#published');
+  pubLine.textContent = '';
   if (state.preset >= 0) {
     const c = MODEL_DATA.published_cases[state.preset];
     const pub = c.published;
-    const label = document.createElement('span');
-    label.append(`Published (${pub.table.replace('Serra et al. (2016), ', 'Serra et al. 2016, ')})`);
-    if ('reference' in pub) {
-      label.append(note(`reference ${prob(pub.reference)}, Chan ${prob(pub.chan)}, Alfano ${prob(pub.alfano)}`));
-      row(body, [label, prob(pub.reference), ref > 0 ? pct(pub.reference / ref - 1) : '–']);
-    } else {
-      label.append(note(`series ${prob(pub.series, 5)}; Monte Carlo reference (Alfano 2009) ${prob(pub.monte_carlo, 5)}`));
-      row(body, [label, prob(pub.series, 5), ref > 0 ? pct(pub.series / ref - 1) : '–']);
-    }
+    pubLine.textContent =
+      'reference' in pub
+        ? `Published (Serra et al. 2016, Table 3): reference ${prob(pub.reference)}, Chan ${prob(pub.chan)}, Alfano ${prob(pub.alfano)}.`
+        : `Published (Serra et al. 2016, Table 5): series ${prob(pub.series, 5)}; Monte Carlo (Alfano 2009) ${prob(pub.monte_carlo, 5)}.`;
   }
 
   // dilution
-  const ks = Array.from({ length: 81 }, (_, i) => 10 ** (-2 + (4 * i) / 80));
-  const b = base();
-  const curve = ks.map((k) => pcStrip(scaled(b, k)));
-  const m = maxPc(b);
   chart.render({ k: ks, pc: curve, current: state.values.scale, max: m });
-  const inDilution = m !== null && state.values.scale > m.k;
   $('#dilution-note').textContent = m
-    ? `The largest probability over covariance scale is ${prob(m.pc)} at k = ${Number(m.k.toPrecision(3))}. ` +
-      (inDilution
-        ? 'The current setting is in the dilution region: shrinking the uncertainty would raise the probability.'
-        : 'The current setting is below that scale: growing the uncertainty would raise the probability, up to the maximum.')
-    : Math.hypot(b.xm, b.ym) <= b.R
-      ? 'The predicted miss is inside the hard-body radius, so the probability rises towards 1 as the uncertainty shrinks; there is no dilution maximum.'
-      : 'The probability is largest at the edge of the range of scales shown.';
-
-  // summary
-  $('#summary').textContent =
-    `Collision probability ${prob(ref)}` +
-    (m ? `; at most ${prob(m.pc)} over covariance scale (k = ${Number(m.k.toPrecision(3))})` : '') +
-    (inDilution ? '. This setting is in the dilution region.' : '.');
+    ? inDilution
+      ? 'Beyond the maximum, more uncertainty gives a smaller probability: a low value there reflects poor knowledge, not safety.'
+      : 'Below the maximum, more uncertainty would raise the probability.'
+    : 'With the predicted miss inside the hard body, the probability rises towards 1 as the uncertainty shrinks.';
   live.textContent = '';
 
   // encounter plane
   drawPlane($<SVGSVGElement & HTMLElement>('#plane'), e, state.mc?.points ?? []);
   $('#plane-desc').textContent =
-    `Hard-body circle of radius ${length(e.R)} at the origin; ellipses at 1, 2 and 3 standard deviations ` +
-    `(${length(e.sx)} by ${length(e.sy)}) around the predicted relative position, ${length(Math.hypot(e.xm, e.ym))} away. ` +
-    `Axes along the principal directions of the uncertainty.`;
+    `Hard body (${length(e.R)} radius) at the origin; 1, 2 and 3σ ellipses (${length(e.sx)} by ${length(e.sy)}) ` +
+    `around the predicted relative position, ${length(Math.hypot(e.xm, e.ym))} away.`;
 
   // Monte Carlo
   const mc = state.mc;
   const res = $('#mc-result');
-  if (!mc) {
-    res.textContent = 'No samples drawn for this setting yet.';
-  } else {
+  res.replaceChildren();
+  if (mc) {
     const est = mc.hits / mc.n;
     const covers = mc.lower <= ref && ref <= mc.upper;
-    res.textContent =
-      `${mc.hits.toLocaleString('en-US')} hits in ${mc.n.toLocaleString('en-US')} samples: estimate ${prob(est)}, ` +
-      `95% interval ${prob(mc.lower, 3)} to ${prob(mc.upper, 3)}. ` +
-      (covers ? 'The interval contains the reference value.' : 'The interval does not contain the reference value (expected in about 1 run in 20).') +
-      (mc.hits === 0 ? ` With no hits, Monte Carlo can only say the probability is below ${prob(mc.upper, 2)}.` : '');
+    const hits = document.createElement('b');
+    hits.textContent = mc.hits.toLocaleString('en-US');
+    const val = document.createElement('b');
+    val.textContent = prob(est, 3);
+    res.append(
+      hits,
+      ` hits: `,
+      val,
+      ` (95%: ${prob(mc.lower, 3)} to ${prob(mc.upper, 3)}). `,
+      mc.hits === 0
+        ? 'No hits, so only an upper bound.'
+        : covers
+          ? 'Contains the reference.'
+          : 'Misses the reference (expected 1 run in 20).',
+    );
     live.textContent = `Monte Carlo estimate ${sciSpoken(est)}, interval ${sciSpoken(mc.lower, 3)} to ${sciSpoken(mc.upper, 3)}.`;
   }
 }
 
-$('#provenance').textContent = `Data exported from commit ${MODEL_DATA.commit.replace(' +uncommitted changes', '')}.`;
+$('#provenance').textContent = `Data from commit ${MODEL_DATA.commit.replace(' +uncommitted changes', '')}.`;
 initControls();
 render();

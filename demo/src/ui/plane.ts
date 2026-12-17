@@ -14,22 +14,23 @@ function el<K extends keyof SVGElementTagNameMap>(name: K, attrs: Record<string,
 }
 
 export function drawPlane(svg: SVGSVGElement, e: Encounter, samples: [number, number][] = []): void {
-  const W = 360;
-  const H = 360;
   const pad = 22;
-  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
-  svg.replaceChildren();
-  // View: enough to hold the 3σ ellipse and the disk, square, centred between them.
+  // View: the 3σ ellipse and the disk, with the drawing's height following their shape.
   const minX = Math.min(-e.R, e.xm - 3 * e.sx);
   const maxX = Math.max(e.R, e.xm + 3 * e.sx);
   const minY = Math.min(-e.R, e.ym - 3 * e.sy);
   const maxY = Math.max(e.R, e.ym + 3 * e.sy);
-  const span = Math.max(maxX - minX, maxY - minY) * 1.08;
+  const spanX = (maxX - minX) * 1.08;
+  const spanY = (maxY - minY) * 1.08;
+  const W = 480;
+  const H = Math.round(Math.min(480, Math.max(240, ((W - 2 * pad) * spanY) / spanX + 2 * pad)));
+  const s = Math.min((W - 2 * pad) / spanX, (H - 2 * pad) / spanY);
   const cx = (minX + maxX) / 2;
   const cy = (minY + maxY) / 2;
-  const s = (W - 2 * pad) / span;
   const X = (x: number) => W / 2 + (x - cx) * s;
   const Y = (y: number) => H / 2 - (y - cy) * s;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.replaceChildren();
 
   svg.append(el('rect', { x: 0, y: 0, width: W, height: H, class: 'plane-bg' }));
   // principal axes through the origin
@@ -61,7 +62,7 @@ export function drawPlane(svg: SVGSVGElement, e: Encounter, samples: [number, nu
   svg.append(el('circle', { cx: X(0), cy: Y(0), r: drawn, class: 'hardbody' }));
 
   // scale bar
-  const target = span / 4;
+  const target = spanX / 4;
   const p = 10 ** Math.floor(Math.log10(target));
   const bar = [1, 2, 5, 10].map((m) => m * p).filter((v) => v <= target).pop() ?? p;
   const bx = pad;
@@ -71,8 +72,8 @@ export function drawPlane(svg: SVGSVGElement, e: Encounter, samples: [number, nu
   t.textContent = length(bar);
   svg.append(t);
   if (rpx < 3) {
-    const n = el('text', { x: X(0), y: Y(0) + 16, class: 'plane-label', 'text-anchor': 'middle' });
-    n.textContent = 'hard body, drawn enlarged';
+    const n = el('text', { x: W - pad, y: by - 5, class: 'plane-label', 'text-anchor': 'end' });
+    n.textContent = 'hard body drawn enlarged';
     svg.append(n);
   }
 }
