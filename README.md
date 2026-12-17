@@ -2,6 +2,8 @@
 
 Collision probability between two spherical objects under Gaussian position uncertainty. This first version covers the short-encounter, two-dimensional problem: the published methods of Foster, Chan, Alfano and Serra et al. are implemented from their descriptions and compared with two independent high-precision references, together with the maximum probability over covariance scale.
 
+**Live demo:** <https://orbitar7.github.io/ConjunctionLab.jl/> computes the probability in the browser for any miss distance, uncertainty and object size, or for the published test cases. It shows every method beside the reference, the probability against covariance scale with the dilution region marked, and a Monte Carlo check with exact binomial intervals. It is a TypeScript port of this package, tested against it before each deploy ([demo/](demo/)).
+
 ## Problems
 
 How accurate are the published short-encounter methods, and where do they fail? Can their published test values be reproduced from their descriptions? What does scaling the covariance do to the computed probability?
