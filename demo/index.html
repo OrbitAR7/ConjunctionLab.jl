@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Collision probability in the encounter plane: an interactive comparison of methods</title>
+    <meta
+      name="description"
+      content="Short-encounter collision probability between two spherical objects: the published methods of Foster, Chan, Alfano and Serra et al. against a high-precision reference, probability dilution, and Monte Carlo, computed in the browser."
+    />
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <a class="skip" href="#results">Skip to the results</a>
+    <header class="page-head">
+      <p class="eyebrow">ConjunctionLab.jl · interactive model</p>
+      <h1>Collision probability in the encounter plane</h1>
+      <p class="lede">
+        The chance that two objects collide during a fast close approach, computed in your browser from the miss
+        distance, the uncertainty of the relative position and the size of the objects. Four published methods are set
+        against a high-precision reference, with the effect of scaling the uncertainty and a Monte Carlo check.
+      </p>
+      <nav class="links" aria-label="Project links">
+        <a href="https://github.com/OrbitAR7/ConjunctionLab.jl">Code and write-up</a>
+        <a href="https://github.com/OrbitAR7/ConjunctionLab.jl#findings">Findings</a>
+        <a href="https://github.com/OrbitAR7/ConjunctionLab.jl/blob/main/docs/methods.md">Methods and sources</a>
+      </nav>
+    </header>
+
+    <main class="layout">
+      <form id="controls" class="controls" aria-label="Encounter inputs">
+        <div class="field">
+          <label for="preset">Test case</label>
+          <select id="preset"></select>
+          <p class="help">Published cases from Serra et al. (2016), Table 1: Chan's twelve cases and two of Alfano's.</p>
+        </div>
+        <div id="sliders"></div>
+        <button type="button" id="reset" class="reset">Reset</button>
+      </form>
+
+      <section id="results" class="results" aria-label="Results" tabindex="-1">
+        <p id="summary" class="summary" aria-live="polite"></p>
+
+        <div class="pair">
+          <figure class="chart-card plane-card">
+            <figcaption><h2>Encounter plane</h2></figcaption>
+            <svg id="plane" role="img" aria-labelledby="plane-desc"></svg>
+            <p id="plane-desc" class="note"></p>
+          </figure>
+
+          <div class="table-wrap">
+            <table id="methods">
+              <caption>
+                Collision probability by method; the difference is relative to the reference
+              </caption>
+            </table>
+          </div>
+        </div>
+
+        <figure class="chart-card">
+          <figcaption>
+            <h2>Probability against the size of the uncertainty</h2>
+          </figcaption>
+          <div class="chart" id="chart-dilution"></div>
+          <p class="note" id="dilution-note"></p>
+        </figure>
+
+        <section class="chart-card mc" aria-labelledby="mc-title">
+          <h2 id="mc-title">Monte Carlo check</h2>
+          <p class="note">
+            Draws relative positions from the Gaussian and counts those inside the hard-body circle. The 95% interval is
+            Clopper and Pearson's exact binomial interval. Samples appear in the encounter plane; hits are drawn larger.
+          </p>
+          <div class="mc-row">
+            <label for="mc-n">Samples</label>
+            <select id="mc-n">
+              <option value="10000">10,000</option>
+              <option value="100000" selected>100,000</option>
+              <option value="1000000">1,000,000</option>
+            </select>
+            <button type="button" id="mc-run" class="reset">Draw samples</button>
+          </div>
+          <p id="mc-result" class="mc-result" aria-live="polite"></p>
+        </section>
+        <p id="live" class="sr-only" aria-live="polite"></p>
+      </section>
+    </main>
+
+    <section class="notes" aria-label="About this model">
+      <div>
+        <h2>What is computed</h2>
+        <p>
+          In a short encounter the relative motion is taken as a straight line crossed quickly, so the collision
+          probability is the probability that the relative position, projected on the plane normal to the relative
+          velocity, falls inside a circle whose radius is the sum of the two objects' radii. With a Gaussian position
+          uncertainty this is the integral of a two-dimensional normal density over a disk. The density is centred at
+          the miss vector and shaped by the combined covariance of the two objects in that plane.
+        </p>
+        <ul>
+          <li><b>Reference:</b> the inner integral across each chord of the disk is done exactly with the normal
+            distribution function and the outer one by adaptive quadrature, to a relative accuracy of about 10⁻¹².</li>
+          <li><b>Serra et al. (2016):</b> an exact convergent series with guaranteed truncation bounds.</li>
+          <li><b>Foster and Estes (1992):</b> a polar grid over the disk, radius step R/12 and angle step 0.5°.</li>
+          <li><b>Chan (1997):</b> a series that replaces the ellipse by a circle of equal area; exact only when the
+            uncertainty is the same in every direction.</li>
+          <li><b>Alfano (2005):</b> error functions across each chord and Simpson's rule along the disk.</li>
+        </ul>
+      </div>
+      <div>
+        <h2>Dilution</h2>
+        <p>
+          Scaling the covariance by k² shows how the probability depends on how uncertain the orbit is. When the
+          uncertainty is small compared with the miss distance, the probability is small because the objects are
+          confidently apart. As the uncertainty grows the probability rises to a maximum, then falls again: a very
+          uncertain prediction spreads the density thinly and gives a small probability even for a close approach.
+          Beyond the maximum a low probability says more about poor knowledge than about safety. This is probability
+          dilution (Alfano 2005; Balch, Martin and Ferson 2019).
+        </p>
+      </div>
+      <div>
+        <h2>Limits</h2>
+        <ul>
+          <li>Short encounters only: straight-line relative motion, constant covariance, and an encounter short
+            compared with the orbit. Slow, long encounters need other methods.</li>
+          <li>Spherical objects and Gaussian uncertainty, with the covariance taken as correct.</li>
+          <li>Alfano's method is implemented from the summary in Alfano (2007, Eq. 5a), read as Simpson's rule on
+            uniform steps along the disk. That reading does not reproduce Alfano's published values to four digits
+            (it is about 0.5% low on Chan's cases), and the 2005 paper has not been consulted.</li>
+          <li>Serra's series is exact but its recurrence has terms of both signs. In double precision it loses accuracy
+            as R²/(2σ²) grows along the thin axis, and the page does not run it beyond two million terms.</li>
+        </ul>
+      </div>
+      <div>
+        <h2>How this page is checked</h2>
+        <p>
+          Every method here is a TypeScript port of the Julia package. Before each deploy its tests compare it with the
+          package on 134 encounters, including the published test cases, along dilution curves and on Clopper and
+          Pearson bounds. The reference and Serra's series must agree to 10⁻¹⁰, and Chan's, Foster's and Alfano's sums
+          to 10⁻¹². The package itself checks
+          its reference against a second, two-dimensional adaptive cubature and the centred circular case against
+          1 − exp(−R²/2σ²) to 10⁻¹².
+        </p>
+        <p class="muted" id="provenance"></p>
+      </div>
+    </section>
+
+    <footer class="page-foot">
+      <p>
+        MIT licence. Test cases from Serra, Arzelier, Joldes, Lasserre, Rondepierre and Salvy, JGCD 39(5), 2016.
+        <a href="https://github.com/OrbitAR7/ConjunctionLab.jl">github.com/OrbitAR7/ConjunctionLab.jl</a>
+      </p>
+    </footer>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
