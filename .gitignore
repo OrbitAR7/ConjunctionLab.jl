@@ -1,0 +1,6 @@
+planning/
+.DS_Store
+*.jl.cov
+*.jl.*.cov
+*.jl.mem
+lcov.info
