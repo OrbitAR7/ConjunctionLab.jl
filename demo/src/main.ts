@@ -17,6 +17,7 @@ import { DilutionChart } from './ui/dilution';
 import { length, pct, prob, sci, sciSpoken } from './ui/format';
 import { drawFunnel } from './ui/funnel';
 import { PlaneView } from './ui/plane';
+import { Scene3D } from './ui/scene3d';
 
 const $ = <T extends HTMLElement>(sel: string) => {
   const e = document.querySelector<T>(sel);
@@ -286,7 +287,8 @@ function render(): void {
     : 'With the predicted miss inside the hard body, the probability rises towards 1 as the uncertainty shrinks.';
   live.textContent = '';
 
-  // encounter plane
+  // 3D picture and encounter plane
+  scene.render(e);
   plane.render(e);
   $('#plane-desc').textContent =
     `Shading: probability density of the relative position. Hard body (${length(e.R)} radius) at the origin; ` +
@@ -299,6 +301,7 @@ function render(): void {
 // -------------------------------------------------------------- Monte Carlo
 
 const plane = new PlaneView($('#plane'), 'plane-desc');
+const scene = new Scene3D($('#scene'));
 
 function runMonteCarlo(): void {
   cancelAnimationFrame(state.mcFrame);

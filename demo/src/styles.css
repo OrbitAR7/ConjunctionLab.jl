@@ -765,3 +765,23 @@ fieldset {
   background: var(--map-na);
   margin-left: 12px;
 }
+
+/* 3D scene */
+
+.scene-box {
+  background: #070d1a;
+  border-radius: 14px;
+  overflow: hidden;
+  --scene-ellipsoid: #7aa2ff;
+  --scene-plane: rgba(122, 162, 255, 0.1);
+  --scene-text: #cbd5e1;
+  cursor: grab;
+}
+
+.scene-box canvas {
+  display: block;
+}
+
+.scene-box canvas:active {
+  cursor: grabbing;
+}
