@@ -43,21 +43,75 @@ export interface MonteCarlo {
   upper: number;
 }
 
-/** Draw n relative positions from N((xm, ym), diag(σx², σy²)) and count those inside the hard-body disk. */
-export function monteCarlo(e: Encounter, n: number, seed: number, keep = 1500): MonteCarlo {
-  const z = normals(rng(seed));
-  let hits = 0;
-  const points: [number, number][] = [];
-  const R2 = e.R * e.R;
-  for (let i = 0; i < n; i++) {
-    const [a, b] = z();
-    const x = e.xm + e.sx * a;
-    const y = e.ym + e.sy * b;
-    if (x * x + y * y <= R2) hits++;
-    if (i < keep) points.push([x, y]);
+/** One point of a running estimate: samples so far, estimate and 95% Clopper-Pearson interval. */
+export interface Checkpoint {
+  n: number;
+  hits: number;
+  estimate: number;
+  lower: number;
+  upper: number;
+}
+
+/**
+ * Monte Carlo in the encounter plane, run in steps so that a page can draw it
+ * as it goes: relative positions from N((xm, ym), diag(σx², σy²)), counted when
+ * inside the hard-body disk. Checkpoints are kept on a logarithmic grid of
+ * sample counts.
+ */
+export class MonteCarloRun {
+  readonly target: number;
+  n = 0;
+  hits = 0;
+  readonly checkpoints: Checkpoint[] = [];
+  private readonly z: () => [number, number];
+  private nextCheck = 10;
+
+  constructor(
+    private readonly e: Encounter,
+    target: number,
+    seed: number,
+  ) {
+    this.target = target;
+    this.z = normals(rng(seed));
   }
-  const [lower, upper] = clopperPearson(hits, n);
-  return { n, hits, points, lower, upper };
+
+  get done(): boolean {
+    return this.n >= this.target;
+  }
+
+  /** Draw up to `count` more samples; returns them with a hit flag each. */
+  step(count: number): { x: number; y: number; hit: boolean }[] {
+    const out: { x: number; y: number; hit: boolean }[] = [];
+    const R2 = this.e.R * this.e.R;
+    const end = Math.min(this.target, this.n + count);
+    while (this.n < end) {
+      const [a, b] = this.z();
+      const x = this.e.xm + this.e.sx * a;
+      const y = this.e.ym + this.e.sy * b;
+      const hit = x * x + y * y <= R2;
+      if (hit) this.hits++;
+      this.n++;
+      out.push({ x, y, hit });
+      if (this.n >= this.nextCheck || this.n === this.target) {
+        this.checkpoints.push(this.checkpoint());
+        this.nextCheck = Math.ceil(this.nextCheck * 1.25);
+      }
+    }
+    return out;
+  }
+
+  checkpoint(): Checkpoint {
+    const [lower, upper] = clopperPearson(this.hits, this.n);
+    return { n: this.n, hits: this.hits, estimate: this.hits / this.n, lower, upper };
+  }
+}
+
+/** Draw n relative positions and count those inside the hard-body disk, in one go. */
+export function monteCarlo(e: Encounter, n: number, seed: number, keep = 1500): MonteCarlo {
+  const run = new MonteCarloRun(e, n, seed);
+  const pts = run.step(n);
+  const [lower, upper] = clopperPearson(run.hits, n);
+  return { n, hits: run.hits, points: pts.slice(0, keep).map((p) => [p.x, p.y]), lower, upper };
 }
 
 // ------------------------------------------------- incomplete beta and quantiles

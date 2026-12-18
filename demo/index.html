@@ -55,13 +55,12 @@
               </select>
               <button type="button" id="mc-run">Run</button>
             </div>
-            <p id="mc-result" class="mc-result" aria-live="polite"></p>
           </div>
         </div>
 
         <div class="pair">
           <figure class="plane">
-            <svg id="plane" role="img" aria-labelledby="plane-desc"></svg>
+            <div id="plane"></div>
             <figcaption id="plane-desc"></figcaption>
           </figure>
 
@@ -73,10 +72,34 @@
           </div>
         </div>
 
-        <figure class="dilution">
-          <h2>Probability against the size of the uncertainty</h2>
-          <div class="chart" id="chart-dilution"></div>
-          <figcaption id="dilution-note"></figcaption>
+        <div class="pair">
+          <figure class="mc-figure">
+            <h2>Monte Carlo against the reference</h2>
+            <div class="chart" id="funnel"></div>
+            <figcaption id="mc-result" aria-live="polite"></figcaption>
+          </figure>
+          <figure class="dilution">
+            <h2>Probability against the size of the uncertainty</h2>
+            <div class="chart" id="chart-dilution"></div>
+            <figcaption id="dilution-note"></figcaption>
+          </figure>
+        </div>
+
+        <figure class="accuracy">
+          <div class="block-head">
+            <h2>Where each method holds</h2>
+            <fieldset class="seg small" aria-label="Method shown">
+              <legend class="sr-only">Method shown</legend>
+              <label><input type="radio" name="map" value="foster" /><span>Foster</span></label>
+              <label><input type="radio" name="map" value="chan" checked /><span>Chan</span></label>
+              <label><input type="radio" name="map" value="alfano" /><span>Alfano</span></label>
+            </fieldset>
+          </div>
+          <div class="chart" id="map"></div>
+          <div class="map-legend" aria-hidden="true">
+            <span>10⁻⁴%</span><span class="ramp"></span><span>1%</span><span class="ramp bad"></span><span>100% error</span><span class="na"></span><span>probability underflows</span>
+          </div>
+          <figcaption id="map-note"></figcaption>
         </figure>
         <p id="live" class="sr-only" aria-live="polite"></p>
       </section>

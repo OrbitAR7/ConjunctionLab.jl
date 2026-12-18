@@ -11,10 +11,12 @@ import {
   scaled,
   type Encounter,
 } from './model/methods';
-import { monteCarlo, type MonteCarlo } from './model/stats';
+import { MonteCarloRun } from './model/stats';
+import { AccuracyMap, errorGrid, withinOnePercent, type MapMethod } from './ui/accuracy';
 import { DilutionChart } from './ui/dilution';
 import { length, pct, prob, sci, sciSpoken } from './ui/format';
-import { drawPlane } from './ui/plane';
+import { drawFunnel } from './ui/funnel';
+import { PlaneView } from './ui/plane';
 
 const $ = <T extends HTMLElement>(sel: string) => {
   const e = document.querySelector<T>(sel);
@@ -49,8 +51,13 @@ const DEFAULTS: Record<Key, number> = { miss: 150, angle: 30, sigma: 200, aspect
 const state = {
   values: { ...DEFAULTS },
   preset: -1,
-  mc: null as MonteCarlo | null,
+  mc: null as MonteCarloRun | null,
+  mcFrame: 0,
   scheduled: false,
+  mapMethod: 'chan' as MapMethod,
+  mapToken: 0,
+  mapKey: '',
+  reference: 0,
 };
 
 // ------------------------------------------------------------------ controls
@@ -148,11 +155,13 @@ function initControls(): void {
     sync();
     schedule();
   });
-  $('#mc-run').addEventListener('click', () => {
-    const n = Number($<HTMLSelectElement>('#mc-n').value);
-    state.mc = monteCarlo(current(), n, 20261218 + Math.floor(Math.random() * 1e6));
-    render();
-  });
+  $('#mc-run').addEventListener('click', runMonteCarlo);
+  document.querySelectorAll<HTMLInputElement>('input[name=map]').forEach((r) =>
+    r.addEventListener('change', () => {
+      state.mapMethod = r.value as MapMethod;
+      updateMap(true);
+    }),
+  );
   sync();
 }
 
@@ -174,6 +183,7 @@ const live = $('#live');
 const chart = new DilutionChart($('#chart-dilution'), live);
 
 function schedule(): void {
+  cancelAnimationFrame(state.mcFrame);
   state.mc = null;
   if (state.scheduled) return;
   state.scheduled = true;
@@ -277,35 +287,93 @@ function render(): void {
   live.textContent = '';
 
   // encounter plane
-  drawPlane($<SVGSVGElement & HTMLElement>('#plane'), e, state.mc?.points ?? []);
+  plane.render(e);
   $('#plane-desc').textContent =
-    `Hard body (${length(e.R)} radius) at the origin; 1, 2 and 3σ ellipses (${length(e.sx)} by ${length(e.sy)}) ` +
-    `around the predicted relative position, ${length(Math.hypot(e.xm, e.ym))} away.`;
+    `Shading: probability density of the relative position. Hard body (${length(e.R)} radius) at the origin; ` +
+    `1, 2 and 3σ ellipses (${length(e.sx)} by ${length(e.sy)}) around the predicted position, ${length(Math.hypot(e.xm, e.ym))} away.`;
+  state.reference = ref;
+  renderMonteCarlo();
+  updateMap(false);
+}
 
-  // Monte Carlo
-  const mc = state.mc;
+// -------------------------------------------------------------- Monte Carlo
+
+const plane = new PlaneView($('#plane'), 'plane-desc');
+
+function runMonteCarlo(): void {
+  cancelAnimationFrame(state.mcFrame);
+  const n = Number($<HTMLSelectElement>('#mc-n').value);
+  const run = new MonteCarloRun(current(), n, 20261218 + Math.floor(Math.random() * 1e6));
+  state.mc = run;
+  plane.clearSamples();
+  const frames = 90;
+  const batch = Math.ceil(n / frames);
+  const drawCap = 12000; // misses drawn; every hit is drawn
+  let drawn = 0;
+  const tick = () => {
+    if (state.mc !== run) return;
+    const pts = run.step(batch);
+    const show = pts.filter((p) => p.hit || drawn++ < drawCap);
+    plane.addSamples(show);
+    renderMonteCarlo();
+    if (!run.done) state.mcFrame = requestAnimationFrame(tick);
+  };
+  state.mcFrame = requestAnimationFrame(tick);
+}
+
+function renderMonteCarlo(): void {
+  const run = state.mc;
+  const ref = state.reference;
   const res = $('#mc-result');
+  const target = run?.target ?? Number($<HTMLSelectElement>('#mc-n').value);
+  drawFunnel($('#funnel'), run?.checkpoints ?? [], target, ref);
   res.replaceChildren();
-  if (mc) {
-    const est = mc.hits / mc.n;
-    const covers = mc.lower <= ref && ref <= mc.upper;
-    const hits = document.createElement('b');
-    hits.textContent = mc.hits.toLocaleString('en-US');
-    const val = document.createElement('b');
-    val.textContent = prob(est, 3);
-    res.append(
-      hits,
-      ` hits: `,
-      val,
-      ` (95%: ${prob(mc.lower, 3)} to ${prob(mc.upper, 3)}). `,
-      mc.hits === 0
-        ? 'No hits, so only an upper bound.'
-        : covers
-          ? 'Contains the reference.'
-          : 'Misses the reference (expected 1 run in 20).',
-    );
-    live.textContent = `Monte Carlo estimate ${sciSpoken(est)}, interval ${sciSpoken(mc.lower, 3)} to ${sciSpoken(mc.upper, 3)}.`;
+  if (!run) {
+    res.textContent = `Run draws samples from the Gaussian and counts those inside the hard body. At this probability, about ${
+      ref > 0 ? Math.round(10 / ref).toLocaleString('en-US') : '–'
+    } samples give ten hits.`;
+    return;
   }
+  const c = run.checkpoint();
+  const hits = document.createElement('b');
+  hits.textContent = c.hits.toLocaleString('en-US');
+  const val = document.createElement('b');
+  val.textContent = prob(c.estimate, 3);
+  res.append(
+    hits,
+    ` hits in ${c.n.toLocaleString('en-US')}: `,
+    val,
+    ` (95%: ${prob(c.lower, 3)} to ${prob(c.upper, 3)}). `,
+    !run.done ? '' : c.hits === 0 ? 'No hits, so only an upper bound.' : c.lower <= ref && ref <= c.upper ? 'Contains the reference.' : 'Misses the reference (expected 1 run in 20).',
+  );
+  if (run.done) live.textContent = `Monte Carlo estimate ${sciSpoken(c.estimate)}, interval ${sciSpoken(c.lower, 3)} to ${sciSpoken(c.upper, 3)}.`;
+}
+
+// ----------------------------------------------------------- accuracy map
+
+const map = new AccuracyMap($('#map'));
+const MAP_NAMES: Record<MapMethod, string> = { foster: 'Foster', chan: 'Chan', alfano: 'Alfano' };
+
+/** Recompute the map when the method, the radius or the miss direction (in σ units) change; always move the marker. */
+function updateMap(force: boolean): void {
+  const e = current();
+  const R = e.R / e.sy;
+  const angle = Math.atan2(Math.abs(e.ym), Math.abs(e.xm));
+  map.setCurrent(Math.hypot(e.xm, e.ym) / e.sy, e.sx / e.sy);
+  const key = `${state.mapMethod}|${R.toPrecision(3)}|${angle.toFixed(3)}`;
+  if (!force && key === state.mapKey) return;
+  state.mapKey = key;
+  const token = ++state.mapToken;
+  map.setGrid(null);
+  $('#map-note').textContent = '';
+  void errorGrid(state.mapMethod, R, angle, () => token !== state.mapToken).then((grid) => {
+    if (!grid || token !== state.mapToken) return;
+    map.setGrid(grid);
+    const { ok, total } = withinOnePercent(grid);
+    $('#map-note').textContent =
+      `${MAP_NAMES[state.mapMethod]}'s error against the reference, at hard-body radius ${Number(R.toPrecision(3))} and miss direction ` +
+      `${((angle * 180) / Math.PI).toFixed(0)}° (both from the inputs). Within 1% in ${ok} of ${total} cells. The ring marks the current setting.`;
+  });
 }
 
 $('#provenance').textContent = `Data from commit ${MODEL_DATA.commit.replace(' +uncommitted changes', '')}.`;
